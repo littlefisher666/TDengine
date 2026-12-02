@@ -102,9 +102,17 @@ endif()
 
 # NOTE: set option variable in this ways is not a good practice
 if(NOT TD_ENTERPRISE)
-  MESSAGE("switch shared storage off with community edition")
-  set(BUILD_SHARED_STORAGE OFF)
-  set(BUILD_WITH_S3 OFF)
+  # Local community build: shared storage / S3 is labelled an Enterprise
+  # capability upstream, but its implementation ships in this tree. Enable it by
+  # default here; pass -DBUILD_SHARED_STORAGE=OFF -DBUILD_WITH_S3=OFF to restore
+  # the upstream community behavior.
+  MESSAGE("enable shared storage/S3 for community edition (local build)")
+  if(NOT DEFINED BUILD_SHARED_STORAGE)
+    set(BUILD_SHARED_STORAGE ON)
+  endif()
+  if(NOT DEFINED BUILD_WITH_S3)
+    set(BUILD_WITH_S3 ON)
+  endif()
   set(BUILD_WITH_COS OFF)
 ELSE()
   MESSAGE("switch shared storage ON with enterprise edition")
