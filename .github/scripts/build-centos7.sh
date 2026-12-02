@@ -31,6 +31,20 @@ fi
 ln -sf "$(dirname "${PIP}")/cmake" /usr/local/bin/cmake
 cmake --version | head -1
 
+echo ">>> Provision perl IPC::Cmd (required by OpenSSL 3.x Configure)"
+# The image's perl is CentOS 7's 5.16, which predates IPC::Cmd entering the
+# core. OpenSSL's Configure hard-requires it, and neither CentOS 7 base nor
+# EPEL 7 ships it. Install the CPAN tarball into /usr/local/share/perl5,
+# which is already on perl's @INC in this image.
+if ! perl -MIPC::Cmd -e1 2>/dev/null; then
+  ipc_dir=$(mktemp -d /tmp/ipc-cmd.XXXXXX)
+  curl -fsSL https://www.cpan.org/authors/id/B/BI/BINGOS/IPC-Cmd-1.04.tar.gz \
+    | tar xz -C "${ipc_dir}" --strip-components=1
+  cp -a "${ipc_dir}/lib/." /usr/local/share/perl5/
+  rm -rf "${ipc_dir}"
+fi
+perl -MIPC::Cmd=can_run -e 'can_run("gcc") or die "IPC::Cmd/can_run is broken\n"'
+
 echo ">>> Configure (Release)"
 cmake -B debug -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_TOOLS=true \
