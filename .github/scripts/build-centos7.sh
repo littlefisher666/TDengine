@@ -81,6 +81,13 @@ autoconf --version | head -1
 aclocal-1.16 --version | head -1
 
 echo ">>> Configure (Release)"
+# devtoolset-10 (GCC 10) reports flexible-array/tail-padding memcpy patterns
+# (e.g. include/libs/function/taosudf.h) that the project's global -Werror turns
+# fatal; the official release build uses Ubuntu's GCC 11 and never sees them.
+# Demote only these GCC-10 static-analysis classes to warnings.
+_NO_ERROR_FLAGS="-Wno-error=stringop-overflow -Wno-error=stringop-truncation \
+-Wno-error=array-bounds -Wno-error=maybe-uninitialized \
+-Wno-error=restrict -Wno-error=nonnull -Wno-error=zero-length-bounds"
 cmake -B debug -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_TOOLS=true \
   -DBUILD_CONTRIB=ON \
@@ -89,6 +96,8 @@ cmake -B debug -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_DEPENDENCY_TESTS=false \
   -DWEBSOCKET=true \
   -DBUILD_HTTP=false \
+  -DCMAKE_C_FLAGS="${_NO_ERROR_FLAGS}" \
+  -DCMAKE_CXX_FLAGS="${_NO_ERROR_FLAGS}" \
   -DBUILD_VER_NUMBER:STRING="${TD_VERSION}"
 
 echo ">>> Build ($(nproc) jobs)"
