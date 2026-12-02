@@ -52,6 +52,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: TDengine-centos7-x86_64-${{ env.TD_VERSION }}
-          path: release/*.tar.gz
+          path: release/*.tar.xz
           if-no-files-found: error
           retention-days: 14

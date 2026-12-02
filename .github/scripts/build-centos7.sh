@@ -46,22 +46,38 @@ fi
 perl -MIPC::Cmd=can_run -e 'can_run("gcc") or die "IPC::Cmd/can_run is broken\n"'
 
 echo ">>> Provision autotools (ext_gsasl regenerates aclocal.m4 with aclocal-1.16)"
-# gsasl 2.2.2 is an autotools project; when make decides aclocal.m4 is stale it
-# re-runs aclocal-1.16, which CentOS 7 (automake 1.13) does not provide.
-# Install autoconf/m4 from the distro and automake 1.16 from GNU sources.
-yum install -y autoconf m4 >/dev/null 2>&1 || true
-if ! command -v aclocal-1.16 >/dev/null 2>&1; then
-  automake_src=$(mktemp -d /tmp/automake.XXXXXX)
-  curl -fsSL https://ftp.gnu.org/gnu/automake/automake-1.16.5.tar.gz \
-    | tar xz -C "${automake_src}" --strip-components=1
+# ext_gsasl is the only autotools project in this build.  When make decides its
+# aclocal.m4 is stale (it is, after CMake extracts the tree) it re-runs
+# aclocal-1.16, which CentOS 7's automake 1.13 does not provide; the failure
+# then surfaces late and only as "gmake: *** [all] Error 2".
+# Install m4/autoconf/libtool/texinfo/xz from the distro, and automake 1.16 from
+# GNU sources (no distro package exists for it).  GNU sources are also the
+# fallback for m4/autoconf should the CentOS vault repos be unreachable.
+build_gnu_tool() {
+  local name="$1" url="$2" dir
+  dir=$(mktemp -d "/tmp/${name}.XXXXXX")
+  echo "    building ${name} from source (${url})"
+  curl -fsSL "${url}" | tar xz -C "${dir}" --strip-components=1
   (
-    cd "${automake_src}"
+    cd "${dir}"
     ./configure --prefix=/usr/local
     make -j"$(nproc)" >/dev/null
     make install >/dev/null
   )
-  rm -rf "${automake_src}"
+  rm -rf "${dir}"
+}
+
+yum install -y m4 autoconf libtool texinfo xz >/dev/null 2>&1 || true
+if ! command -v m4 >/dev/null 2>&1; then
+  build_gnu_tool m4 https://ftp.gnu.org/gnu/m4/m4-1.4.19.tar.gz
 fi
+if ! command -v autoconf >/dev/null 2>&1; then
+  build_gnu_tool autoconf https://ftp.gnu.org/gnu/autoconf/autoconf-2.71.tar.gz
+fi
+if ! command -v aclocal-1.16 >/dev/null 2>&1; then
+  build_gnu_tool automake-1.16 https://ftp.gnu.org/gnu/automake/automake-1.16.5.tar.gz
+fi
+autoconf --version | head -1
 aclocal-1.16 --version | head -1
 
 echo ">>> Configure (Release)"
@@ -109,4 +125,4 @@ echo ">>> Pack tar.gz installers"
 ./packaging/pack_community_tar.sh -c debug -n "${TD_VERSION}" -V "${VER_TYPE}"
 
 echo ">>> Done:"
-ls -lh release/*.tar.gz
+ls -lh release/*.tar.xz
