@@ -45,6 +45,25 @@ if ! perl -MIPC::Cmd -e1 2>/dev/null; then
 fi
 perl -MIPC::Cmd=can_run -e 'can_run("gcc") or die "IPC::Cmd/can_run is broken\n"'
 
+echo ">>> Provision autotools (ext_gsasl regenerates aclocal.m4 with aclocal-1.16)"
+# gsasl 2.2.2 is an autotools project; when make decides aclocal.m4 is stale it
+# re-runs aclocal-1.16, which CentOS 7 (automake 1.13) does not provide.
+# Install autoconf/m4 from the distro and automake 1.16 from GNU sources.
+yum install -y autoconf m4 >/dev/null 2>&1 || true
+if ! command -v aclocal-1.16 >/dev/null 2>&1; then
+  automake_src=$(mktemp -d /tmp/automake.XXXXXX)
+  curl -fsSL https://ftp.gnu.org/gnu/automake/automake-1.16.5.tar.gz \
+    | tar xz -C "${automake_src}" --strip-components=1
+  (
+    cd "${automake_src}"
+    ./configure --prefix=/usr/local
+    make -j"$(nproc)" >/dev/null
+    make install >/dev/null
+  )
+  rm -rf "${automake_src}"
+fi
+aclocal-1.16 --version | head -1
+
 echo ">>> Configure (Release)"
 cmake -B debug -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_TOOLS=true \
