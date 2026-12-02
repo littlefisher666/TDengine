@@ -254,6 +254,10 @@ endif()
 TARGET_LINK_LIBRARIES(taosdump PRIVATE taos)
 if(NOT TD_WINDOWS)
     TARGET_LINK_LIBRARIES(taosdump PRIVATE ${TAOS_NATIVE_LIB})
+    # Arrow's io_util.cc calls dlsym(); on glibc < 2.34 (e.g. CentOS 7) it lives
+    # in libdl, which must be named explicitly on the link line.  CMAKE_DL_LIBS
+    # is empty on platforms where dlsym is already in libc.
+    TARGET_LINK_LIBRARIES(taosdump PRIVATE ${CMAKE_DL_LIBS})
 endif()
 
 # link AVRO compatibility module
