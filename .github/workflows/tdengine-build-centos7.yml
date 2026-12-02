@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version number for the package (e.g. 3.4.2.2)"
+        description: "Version number for the package (e.g. 3.4.4.2); leave empty to use cmake/version.cmake"
         required: false
-        default: "3.4.2.2"
+        default: ""
       ver_type:
         description: "Version type"
         required: false
@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 240
     env:
-      TD_VERSION: ${{ inputs.version || '3.4.2.2' }}
+      TD_VERSION: ${{ inputs.version }}
       VER_TYPE: ${{ inputs.ver_type || 'stable' }}
     steps:
       - name: Checkout

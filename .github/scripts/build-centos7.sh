@@ -10,12 +10,23 @@
 # version the official release workflow uses.
 #
 # Env:
-#   TD_VERSION  version string embedded via BUILD_VER_NUMBER and the package name (default 3.4.2.2)
+#   TD_VERSION  version string embedded via BUILD_VER_NUMBER and the package name
+#               (default: numeric prefix of BUILD_VER_NUMBER in cmake/version.cmake)
 #   VER_TYPE    stable | beta | preRelease (default stable)
 
 set -euxo pipefail
 
-TD_VERSION="${TD_VERSION:-3.4.2.2}"
+TD_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+if [ -z "${TD_VERSION}" ]; then
+  # Keep in sync with the source of truth instead of hardcoding it here, so the
+  # packaged version cannot drift from main.  "3.4.4.2.alpha" -> "3.4.4.2".
+  TD_VERSION="$(sed -n 's/.*BUILD_VER_NUMBER "\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\)[^"]*".*/\1/p' \
+    "${TD_ROOT}/cmake/version.cmake" | head -1)"
+fi
+if [ -z "${TD_VERSION}" ]; then
+  echo "ERROR: cannot determine version; pass TD_VERSION or set BUILD_VER_NUMBER in cmake/version.cmake" >&2
+  exit 1
+fi
 VER_TYPE="${VER_TYPE:-stable}"
 
 echo ">>> Toolchain"
