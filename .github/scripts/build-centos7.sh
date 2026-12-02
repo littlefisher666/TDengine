@@ -21,7 +21,14 @@ VER_TYPE="${VER_TYPE:-stable}"
 echo ">>> Toolchain"
 git config --global --add safe.directory /src
 gcc --version | head -1
-python3 -m pip install -q "cmake==3.31.6"
+# PEP 599: manylinux images keep several CPythons under /opt/python and expose no default python3
+PIP="$(ls /opt/python/cp3*/bin/pip 2>/dev/null | sort -V | tail -1 || true)"
+if [ -z "${PIP}" ]; then
+  echo "ERROR: no pip found under /opt/python" >&2
+  exit 1
+fi
+"${PIP}" install -q "cmake==3.31.6"
+ln -sf "$(dirname "${PIP}")/cmake" /usr/local/bin/cmake
 cmake --version | head -1
 
 echo ">>> Configure (Release)"
