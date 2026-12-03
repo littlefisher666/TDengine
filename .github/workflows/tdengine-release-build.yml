@@ -19,16 +19,7 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '0 */6 * * *'
-  push:
-    branches:
-      - main
-    paths-ignore:
-      - 'docs/**'
-      - 'packaging/**'
-      - 'tests/**'
-      - '**/*.md'
-      - '.github/workflows/tdengine-docs-ci.yml'
-      
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
