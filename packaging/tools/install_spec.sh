@@ -265,7 +265,9 @@ function install_bin() {
   else
     ${csudo}cp -r ${script_dir}/bin/* ${install_main_dir}/bin
     ${csudo}cp ${script_dir}/start-all.sh ${install_main_dir}/bin
-    ${csudo}cp ${script_dir}/reconcile-tsdb-nodes.sh ${install_main_dir}/bin
+    if [ -f ${script_dir}/reconcile-tsdb-nodes.sh ]; then
+      ${csudo}cp ${script_dir}/reconcile-tsdb-nodes.sh ${install_main_dir}/bin
+    fi
     ${csudo}cp ${script_dir}/stop-all.sh ${install_main_dir}/bin
   fi
 
