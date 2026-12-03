@@ -946,7 +946,7 @@ int32_t vnodePreProcessWriteMsg(SVnode *pVnode, SRpcMsg *pMsg) {
     case TDMT_VND_DROP_TABLE: {
       code = vnodePreProcessDropTbMsg(pVnode, pMsg);
     } break;
-#ifdef TD_ENTERPRISE
+#ifdef USE_SHARED_STORAGE
     case TDMT_VND_SSMIGRATE_FILESET: {
       code = vnodePreProcessSsMigrateFileSetReq(pVnode, pMsg);
     } break;
@@ -1230,7 +1230,7 @@ int32_t vnodeProcessWriteMsg(SVnode *pVnode, SRpcMsg *pMsg, int64_t ver, SRpcMsg
         needCommit = true;
         forceTrimWal = true;
         break;
-#ifdef TD_ENTERPRISE
+#ifdef USE_SHARED_STORAGE
     case TDMT_VND_SSMIGRATE_FILESET:
       if (vnodeProcessSsMigrateFileSetReq(pVnode, ver, pReq, len, pRsp) < 0) goto _err;
       break;
@@ -1591,7 +1591,9 @@ int32_t vnodeProcessFetchMsg(SVnode *pVnode, SRpcMsg *pMsg, SQueueInfo *pInfo) {
 #ifdef TD_ENTERPRISE
     case TDMT_VND_QUERY_COMPACT_PROGRESS:
       return vnodeQueryCompactProgress(pVnode, pMsg);
+#endif
 
+#ifdef USE_SHARED_STORAGE
     case TDMT_VND_LIST_SSMIGRATE_FILESETS:
       return vnodeListSsMigrateFileSets(pVnode, pMsg);
 
