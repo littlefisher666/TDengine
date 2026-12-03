@@ -2,7 +2,7 @@
 # Build TDengine's C/C++ core and the taosAdapter gateway for CentOS 7.9 (glibc 2.17).
 #
 # taosAdapter is built here (not in build-go.sh) because it cgo-links against the
-# libtaosnative/taos.h produced by this build.
+# libtaos/taos.h produced by this build.
 #
 # Intended usage (any x86_64 Linux host, e.g. a GitHub Actions runner):
 #   docker run --rm -e TD_VERSION=3.4.4.2 -v "$PWD":/src -w /src \
@@ -146,7 +146,11 @@ go version
 
 echo ">>> Build taosAdapter (REST/WebSocket gateway, 6041)"
 # taosAdapter publishes source tags but no binary assets, so build it here
-# against the libtaosnative/taos.h produced above (cgo).
+# against the libtaos/taos.h produced above (cgo).
+# Link the dispatcher libtaos.so, not libtaosnative.so: taosnative.ver hides
+# every public C API name from the driver (the dispatcher owns them), so linking
+# -ltaosnative alone leaves taos_*/tmq_* undefined.  taosAdapter's own cgo LDFLAGS
+# still add -ltaosnative, which is harmless; libtaos dlopen()s it at runtime.
 if [ -z "${TAOSADAPTER_REF:-}" ]; then
   tb_minor="$(echo "${TD_VERSION}" | cut -d. -f1,2)"
   TAOSADAPTER_REF="$(git ls-remote --tags --refs https://github.com/taosdata/taosadapter "ver-${tb_minor}.*" \
@@ -165,7 +169,7 @@ git clone --depth 1 --branch "${TAOSADAPTER_REF}" https://github.com/taosdata/ta
   cd /tmp/taosadapter
   CGO_ENABLED=1 \
     CGO_CFLAGS="-I${TD_ROOT}/include/client" \
-    CGO_LDFLAGS="-L${TD_ROOT}/debug/build/lib -ltaosnative" \
+    CGO_LDFLAGS="-L${TD_ROOT}/debug/build/lib -ltaos" \
     go build -trimpath -buildvcs=false -o "${TD_ROOT}/debug/build/bin/taosadapter" .
 )
 
