@@ -1058,7 +1058,10 @@ function install_bin() {
     copy_package_files -r "${script_dir}/bin/"* "${install_main_dir}/bin"
     if [ "${pkgMode}" != "lite" ]; then
       copy_package_files "${script_dir}/start-all.sh" "${install_main_dir}/bin"
-      copy_package_files "${script_dir}/reconcile-tsdb-nodes.sh" "${install_main_dir}/bin"
+      # Only enterprise package layouts ship the node reconciliation helper.
+      if [ -f "${script_dir}/reconcile-tsdb-nodes.sh" ]; then
+        copy_package_files "${script_dir}/reconcile-tsdb-nodes.sh" "${install_main_dir}/bin"
+      fi
       sed -i.bak \
         -e "s|/etc/${PREFIX}|${configDir}|g" \
         "${install_main_dir}/bin/start-all.sh"
@@ -1077,12 +1080,8 @@ function install_bin() {
   fi
 
   # set taos_malloc.sh as bin script
-  if [ "${pkgMode}" != "lite" ]; then
-    if [[ -f ${script_dir}/bin/${set_malloc_bin} && "${verType}" != "client" ]]; then
-      copy_package_files -r "${script_dir}/bin/${set_malloc_bin}" "${install_main_dir}/bin"
-    else
-      echo -e "${RED}Warning: ${set_malloc_bin} not found in bin directory.${NC}"
-    fi
+  if [ "${pkgMode}" != "lite" ] && [ -f "${script_dir}/bin/${set_malloc_bin}" ] && [ "${verType}" != "client" ]; then
+    copy_package_files -r "${script_dir}/bin/${set_malloc_bin}" "${install_main_dir}/bin"
   fi
 
 
@@ -1132,8 +1131,8 @@ function install_bin() {
     fi
 
   fi
-  if [ "$verType" != "client" ]; then
-    cp ${script_dir}/README.md ${install_main_dir}/ || echo "failed to copy README.md"
+  if [ "$verType" != "client" ] && [ -f "${script_dir}/README.md" ]; then
+    cp ${script_dir}/README.md ${install_main_dir}/
   fi
 }
 
@@ -1257,8 +1256,8 @@ function install_lib() {
   if [ "$osType" != "Darwin" ]; then
     jemalloc_file="${driver_dir}/libjemalloc.so.2"
     tcmalloc_file="${driver_dir}/libtcmalloc.so.4.5.18"
-    [ -f "${jemalloc_file}" ] && ln -sf "${jemalloc_file}" "${driver_dir}/libjemalloc.so" || echo "jemalloc file not found: ${jemalloc_file}"
-    [ -f "${tcmalloc_file}" ] && ln -sf "${tcmalloc_file}" "${driver_dir}/libtcmalloc.so" || echo "tcmalloc file not found: ${tcmalloc_file}"
+    [ -f "${jemalloc_file}" ] && ln -sf "${jemalloc_file}" "${driver_dir}/libjemalloc.so" || :
+    [ -f "${tcmalloc_file}" ] && ln -sf "${tcmalloc_file}" "${driver_dir}/libtcmalloc.so" || :
   fi
   
 }
@@ -2010,9 +2009,15 @@ function finished_install_info(){
         entries+=("To configure ${adapterName}:|edit ${configDir}/${adapterName}.toml")
       fi
       
-      entries+=("To configure ${keeperName}:|edit ${configDir}/${keeperName}.toml")
-      entries+=("To configure ${xname}:|edit ${configDir}/${xname}.toml")
-      entries+=("To configure ${explorerName}:|edit ${configDir}/${explorer_config_file}")
+      if [ -f "${installDir}/bin/${keeperName}" ]; then
+        entries+=("To configure ${keeperName}:|edit ${configDir}/${keeperName}.toml")
+      fi
+      if [ -f "${installDir}/bin/${xname}" ]; then
+        entries+=("To configure ${xname}:|edit ${configDir}/${xname}.toml")
+      fi
+      if [ -f "${installDir}/bin/${explorerName}" ]; then
+        entries+=("To configure ${explorerName}:|edit ${configDir}/${explorer_config_file}")
+      fi
 
       # insert a blank line between config and start
       entries+=("|")
@@ -2034,12 +2039,16 @@ function finished_install_info(){
         fi
       fi
 
-      entries+=("To start ${keeperName}:|${sysctl_cmd} start ${keeperName}")
+      if [ -f "${installDir}/bin/${keeperName}" ]; then
+        entries+=("To start ${keeperName}:|${sysctl_cmd} start ${keeperName}")
+      fi
 
-      if [ "$verMode" == "cluster" ] && [ "${entMode}" != "lite" ]; then
+      if [ "$verMode" == "cluster" ] && [ "${entMode}" != "lite" ] && [ -f "${installDir}/bin/${xname}" ]; then
         entries+=("To start ${xname}:|${sysctl_cmd} start ${xname}")
       fi
-      entries+=("To start ${explorerName}:|${sysctl_cmd} start ${explorerName}")
+      if [ -f "${installDir}/bin/${explorerName}" ]; then
+        entries+=("To start ${explorerName}:|${sysctl_cmd} start ${explorerName}")
+      fi
       entries+=("To start all the components:|start-all.sh")
       entries+=("|")
       if [[ ${user_mode} -eq 1 ]]; then
@@ -2047,7 +2056,9 @@ function finished_install_info(){
       else
         entries+=("To access ${productName} CLI:|${clientName} -h $serverFqdn")
       fi
-      entries+=("To access ${productName} GUI:|http://$serverFqdn:6060")
+      if [ -f "${installDir}/bin/${explorerName}" ]; then
+        entries+=("To access ${productName} GUI:|http://$serverFqdn:6060")
+      fi
       entries+=("|")
 
       entries+=("To view ${productName} data directory:|ls -la ${dataDir}")
