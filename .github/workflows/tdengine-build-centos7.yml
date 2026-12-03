@@ -1,4 +1,4 @@
-name: TDengine Build (CentOS 7.9)
+name: TDengine 构建（CentOS 7.9）
 
 on:
   workflow_dispatch:
@@ -18,7 +18,7 @@ on:
           - preRelease
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -26,16 +26,16 @@ concurrency:
 
 jobs:
   build-centos7:
-    name: Build for CentOS 7.9 (x86_64)
+    name: 构建 CentOS 7.9 (x86_64) 安装包
     runs-on: ubuntu-22.04
     timeout-minutes: 240
     env:
       VER_TYPE: ${{ inputs.ver_type || 'stable' }}
     steps:
-      - name: Checkout
+      - name: 检出代码
         uses: actions/checkout@v4
 
-      - name: Resolve version
+      - name: 解析版本号
         id: version
         run: |
           version="${{ inputs.version }}"
@@ -50,7 +50,7 @@ jobs:
           echo "value=${version}" >> "$GITHUB_OUTPUT"
           echo "Package version: ${version}"
 
-      - name: Build and package inside manylinux2014 (CentOS 7.9) container
+      - name: 在 manylinux2014（CentOS 7.9）容器内构建并打包
         run: |
           docker run --rm \
             -e TD_VERSION="${{ steps.version.outputs.value }}" -e VER_TYPE \
@@ -59,13 +59,50 @@ jobs:
             quay.io/pypa/manylinux2014_x86_64:latest \
             bash /src/.github/scripts/build-centos7.sh
 
-      - name: List packages
+      - name: 列出安装包
         run: ls -lh release/
 
-      - name: Upload packages
+      - name: 上传产物
         uses: actions/upload-artifact@v4
         with:
           name: TDengine-centos7-x86_64-${{ steps.version.outputs.value }}
           path: release/*.tar.xz
           if-no-files-found: error
           retention-days: 14
+
+      - name: 打 Tag 并发布 Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          tag="ver-${VERSION}"
+
+          # Refuse to move an existing tag, and never overwrite a published
+          # release: the assets are built from this commit only.
+          existing=$(git ls-remote --tags origin "refs/tags/${tag}" "refs/tags/${tag}^{}" | awk '{print $1}' | tail -1)
+          if [ -n "${existing}" ] && [ "${existing}" != "${GITHUB_SHA}" ]; then
+            echo "ERROR: tag ${tag} already points to ${existing}, not ${GITHUB_SHA}" >&2
+            exit 1
+          fi
+          if gh release view "${tag}" >/dev/null 2>&1; then
+            echo "ERROR: release ${tag} already exists; delete it before republishing" >&2
+            exit 1
+          fi
+
+          prerelease=()
+          if [ "${VER_TYPE}" != "stable" ]; then
+            prerelease=(--prerelease)
+          fi
+
+          gh release create "${tag}" release/*.tar.xz \
+            --target "${GITHUB_SHA}" \
+            --title "TDengine ${tag} (CentOS 7.9 x86_64)" \
+            "${prerelease[@]}" \
+            --notes "# TDengine ${VERSION} (${VER_TYPE})
+
+          CentOS 7.9 (glibc 2.17) x86_64 packages, built from ${GITHUB_SHA}
+          in the \`quay.io/pypa/manylinux2014_x86_64\` container.
+
+          ## Packages
+
+          $(for f in release/*.tar.xz; do echo "- $(basename "$f")"; done)"
