@@ -59,8 +59,12 @@ install_output="$(
 
 echo "${install_output}"
 
-if grep -q 'taoskeeper' <<<"${install_output}"; then
-  fail "install output still mentions taoskeeper"
+if ! grep -q 'To start taosadapter' <<<"${install_output}"; then
+  fail "install output did not include taosadapter start guidance"
+fi
+
+if ! grep -q 'To start taoskeeper' <<<"${install_output}"; then
+  fail "install output did not include taoskeeper start guidance"
 fi
 
 if grep -q 'taos-explorer' <<<"${install_output}"; then
@@ -71,4 +75,4 @@ if ! grep -q 'To start TDengine TSDB server' <<<"${install_output}"; then
   fail "install output did not include server start guidance"
 fi
 
-pass "install output excludes taoskeeper and taos-explorer"
+pass "install output includes taosadapter/taoskeeper and excludes taos-explorer"

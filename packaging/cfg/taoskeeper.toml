@@ -1,0 +1,57 @@
+# taoskeeper configuration - TDengine metrics exporter (default 6043).
+#
+# install.sh rewrites the 127.0.0.1 hosts to the installed FQDN and the
+# [log] path to the actual log directory, so keep those keys present here.
+
+instanceId = 64
+
+# Listening host, supports IPv4/IPv6, default is ""
+host = ""
+# Listen port, default is 6043
+port = 6043
+
+# go pool size
+gopoolsize = 50000
+
+# interval for metrics
+RotationInterval = "15s"
+
+[tdengine]
+# taoskeeper reads metrics through taosAdapter's REST interface.
+# Use square brackets for IPv6 (e.g., "[::1]") and dotted decimal for IPv4.
+host = "127.0.0.1"
+port = 6041
+username = "root"
+password = "taosdata"
+usessl = false
+skipVerify = true
+
+[metrics]
+prefix = "taos"
+tables = []
+
+[metrics.database]
+name = "log"
+
+[metrics.database.options]
+vgroups = 1
+buffer = 64
+keep = 90
+cachemodel = "both"
+
+[prometheus]
+includeTables = []
+cacheTTL = 300
+
+[environment]
+incgroup = false
+
+[log]
+# Log directory (rewritten by install.sh).
+path = "/var/log/taos"
+level = "info"
+rotationCount = 3
+keepDays = 3
+rotationSize = "1GB"
+compress = false
+reservedDiskSize = "1GB"

@@ -163,8 +163,9 @@ echo "============================================================"
 
 # ======================== Verify Required Files ========================
 
-# Required binaries
-for bin in ${serverName} ${clientName}; do
+# Required binaries. taosadapter comes from .github/scripts/build-core.sh and
+# taoskeeper from .github/scripts/build-go.sh (taosmqtt comes from the cmake build).
+for bin in ${serverName} ${clientName} taosadapter taosmqtt taoskeeper; do
   if [ ! -f "${build_dir}/bin/${bin}" ]; then
     echo "Error: required binary not found: ${build_dir}/bin/${bin}"
     exit 1
@@ -187,7 +188,11 @@ for f in \
   "${tools_dir}/install_client.sh" \
   "${tools_dir}/remove.sh" \
   "${tools_dir}/remove_client.sh" \
-  "${cfg_dir}/${configFile}"; do
+  "${cfg_dir}/${configFile}" \
+  "${cfg_dir}/taosadapter.toml" \
+  "${cfg_dir}/taosadapter.service" \
+  "${cfg_dir}/taoskeeper.toml" \
+  "${cfg_dir}/taoskeeper.service"; do
   if [ ! -f "$f" ]; then
     echo "Error: required packaging file not found: $f"
     exit 1
@@ -209,11 +214,10 @@ patch_server_install_messages() {
   local installer="$1"
 
   # The shared install.sh prints guidance for keeper/explorer/UI unconditionally.
-  # Community tar packages do not ship those components, so trim the misleading
-  # guidance from the copied installer.
+  # Community tar packages ship keeper but not explorer/UI, so trim the
+  # misleading guidance from the copied installer.
   sed -i \
     -e '/To configure \${clientName}-explorer /d' \
-    -e '/To start \${clientName}keeper /d' \
     -e '/To start \${clientName}-explorer /d' \
     -e '/Graphic User Interface/d' \
     "$installer"
@@ -243,6 +247,12 @@ copy_if_exists "${build_dir}/bin/taosBenchmark" "${server_dir}/bin/"
 copy_if_exists "${build_dir}/bin/taosdump"      "${server_dir}/bin/"
 copy_if_exists "${build_dir}/bin/taosudf"       "${server_dir}/bin/"
 
+# Standalone processes: REST/WebSocket gateway (6041), MQTT broker, metrics
+# exporter (6043). Required above.
+cp "${build_dir}/bin/taosadapter" "${server_dir}/bin/"
+cp "${build_dir}/bin/taosmqtt"    "${server_dir}/bin/"
+cp "${build_dir}/bin/taoskeeper"  "${server_dir}/bin/"
+
 # Packaging helper scripts
 copy_if_exists "${tools_dir}/remove.sh"         "${server_dir}/bin/"
 copy_if_exists "${tools_dir}/set_core.sh"       "${server_dir}/bin/"
@@ -255,6 +265,12 @@ chmod a+x "${server_dir}/bin/"* 2>/dev/null || :
 mkdir -p "${server_dir}/cfg"
 copy_if_exists "${cfg_dir}/${configFile}"     "${server_dir}/cfg/"
 copy_if_exists "${cfg_dir}/${serverName}.service" "${server_dir}/cfg/"
+# install.sh's install_adapter_config/install_keeper_config and
+# install_service_on_systemd pick these up by name.
+cp "${cfg_dir}/taosadapter.toml"    "${server_dir}/cfg/"
+cp "${cfg_dir}/taosadapter.service" "${server_dir}/cfg/"
+cp "${cfg_dir}/taoskeeper.toml"     "${server_dir}/cfg/"
+cp "${cfg_dir}/taoskeeper.service"  "${server_dir}/cfg/"
 
 # --- Inner package: inc/ ---
 mkdir -p "${server_dir}/inc"
@@ -283,13 +299,14 @@ patch_server_install_messages "${server_dir}/install.sh"
 chmod a+x "${server_dir}/install.sh"
 
 # --- Outer package: start-all.sh / stop-all.sh ---
-# Community edition: only taosd service (no taosx/adapter/keeper/explorer)
+# Community edition: taosd, taosAdapter (REST 6041) and taoskeeper (6043).
+# taosx/explorer are enterprise-only and not shipped.
 cat > "${server_dir}/start-all.sh" << 'STARTEOF'
 #!/bin/bash
 
 prefix="taos"
 versionType="community"
-SERVICES=("${prefix}d")
+SERVICES=("${prefix}d" "${prefix}adapter" "${prefix}keeper")
 OS_TYPE=$(uname)
 
 start_service() {
@@ -316,7 +333,8 @@ cat > "${server_dir}/stop-all.sh" << 'STOPEOF'
 
 prefix="taos"
 versionType="community"
-SERVICES=("${prefix}d")
+# Reverse start order: keeper and adapter must stop before taosd.
+SERVICES=("${prefix}keeper" "${prefix}adapter" "${prefix}d")
 OS_TYPE=$(uname)
 
 stop_service() {

@@ -1,18 +1,29 @@
 #!/bin/bash
-# Build TDengine for CentOS 7.9 (glibc 2.17) and produce the official tar.gz installers.
+# Build TDengine's C/C++ core and the taosAdapter gateway for CentOS 7.9 (glibc 2.17).
+#
+# taosAdapter is built here (not in build-go.sh) because it cgo-links against the
+# libtaosnative/taos.h produced by this build.
 #
 # Intended usage (any x86_64 Linux host, e.g. a GitHub Actions runner):
-#   docker run --rm -v "$PWD":/src -w /src quay.io/pypa/manylinux2014_x86_64:latest \
-#     bash /src/.github/scripts/build-centos7.sh
+#   docker run --rm -e TD_VERSION=3.4.4.2 -v "$PWD":/src -w /src \
+#     quay.io/pypa/manylinux2014_x86_64:latest \
+#     bash /src/.github/scripts/build-core.sh
 #
 # The manylinux2014 image is CentOS 7 based (glibc 2.17) and ships devtoolset GCC,
 # perl, git and make out of the box; only CMake is pinned explicitly to the same
 # version the official release workflow uses.
 #
+# Output (relative to the repo root), consumed by .github/scripts/pack-community.sh:
+#   debug/build/bin/{taosd,taos,taosmqtt,taosadapter,taosBenchmark,taosdump,taosudf}
+#   debug/build/lib/{libtaos.so,libtaosnative.so,libtaosws.so}
+#
 # Env:
-#   TD_VERSION  version string embedded via BUILD_VER_NUMBER and the package name
-#               (default: numeric prefix of BUILD_VER_NUMBER in cmake/version.cmake)
-#   VER_TYPE    stable | beta | preRelease (default stable)
+#   TD_VERSION       version string embedded via BUILD_VER_NUMBER and the package
+#                    name (default: numeric prefix of BUILD_VER_NUMBER in
+#                    cmake/version.cmake)
+#   GO_VERSION       Go toolchain used to build taosAdapter (default 1.26.11; must
+#                    satisfy taosAdapter's go.mod)
+#   TAOSADAPTER_REF  taosAdapter git tag to build (default: latest ver-<major.minor>.*)
 
 set -euxo pipefail
 
@@ -27,7 +38,6 @@ if [ -z "${TD_VERSION}" ]; then
   echo "ERROR: cannot determine version; pass TD_VERSION or set BUILD_VER_NUMBER in cmake/version.cmake" >&2
   exit 1
 fi
-VER_TYPE="${VER_TYPE:-stable}"
 
 echo ">>> Toolchain"
 git config --global --add safe.directory /src
@@ -106,7 +116,6 @@ cmake -B debug -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_TEST=false \
   -DBUILD_DEPENDENCY_TESTS=false \
   -DWEBSOCKET=true \
-  -DBUILD_HTTP=false \
   -DCMAKE_C_FLAGS="${_NO_ERROR_FLAGS}" \
   -DCMAKE_CXX_FLAGS="${_NO_ERROR_FLAGS}" \
   -DBUILD_VER_NUMBER:STRING="${TD_VERSION}"
@@ -117,6 +126,51 @@ cmake --build debug -j"$(nproc)"
 echo ">>> Smoke test binaries (container glibc: $(ldd --version | head -1 | awk '{print $NF}'))"
 timeout 15 debug/build/bin/taosd -V
 timeout 15 debug/build/bin/taos -V
+timeout 15 debug/build/bin/taosmqtt -V
+
+echo ">>> Install Go toolchain (taosAdapter is a Go program)"
+# 1.26.x is required by taosAdapter's go.mod.
+GO_VERSION="${GO_VERSION:-1.26.11}"
+case "$(uname -m)" in
+  x86_64)        go_arch="amd64" ;;
+  aarch64|arm64) go_arch="arm64" ;;
+  *) echo "ERROR: no Go toolchain mapping for $(uname -m)" >&2; exit 1 ;;
+esac
+if ! command -v go >/dev/null 2>&1; then
+  curl -fsSL "https://go.dev/dl/go${GO_VERSION}.linux-${go_arch}.tar.gz" -o /tmp/go.tar.gz
+  rm -rf /usr/local/go
+  tar -C /usr/local -xzf /tmp/go.tar.gz
+  ln -sf /usr/local/go/bin/go /usr/local/bin/go
+fi
+go version
+
+echo ">>> Build taosAdapter (REST/WebSocket gateway, 6041)"
+# taosAdapter publishes source tags but no binary assets, so build it here
+# against the libtaosnative/taos.h produced above (cgo).
+if [ -z "${TAOSADAPTER_REF:-}" ]; then
+  tb_minor="$(echo "${TD_VERSION}" | cut -d. -f1,2)"
+  TAOSADAPTER_REF="$(git ls-remote --tags --refs https://github.com/taosdata/taosadapter "ver-${tb_minor}.*" \
+    | awk -F/ '{print $NF}' | sort -V | tail -1)"
+  if [ -z "${TAOSADAPTER_REF}" ]; then
+    echo "ERROR: no taosAdapter tag matching ver-${tb_minor}.*; set TAOSADAPTER_REF explicitly" >&2
+    exit 1
+  fi
+fi
+if [ "${TAOSADAPTER_REF}" != "ver-${TD_VERSION}" ]; then
+  echo "    WARNING: taosAdapter tag ver-${TD_VERSION} not used; building ${TAOSADAPTER_REF} instead"
+fi
+rm -rf /tmp/taosadapter
+git clone --depth 1 --branch "${TAOSADAPTER_REF}" https://github.com/taosdata/taosadapter /tmp/taosadapter
+(
+  cd /tmp/taosadapter
+  CGO_ENABLED=1 \
+    CGO_CFLAGS="-I${TD_ROOT}/include/client" \
+    CGO_LDFLAGS="-L${TD_ROOT}/debug/build/lib -ltaosnative" \
+    go build -trimpath -buildvcs=false -o "${TD_ROOT}/debug/build/bin/taosadapter" .
+)
+
+echo ">>> Smoke test taosAdapter"
+LD_LIBRARY_PATH="${TD_ROOT}/debug/build/lib" timeout 15 debug/build/bin/taosadapter -V
 
 echo ">>> Verify CentOS 7.9 symbol compatibility (GLIBC<=2.17, GLIBCXX<=3.4.19, CXXABI<=1.3.7)"
 check_symbol_versions() {
@@ -132,7 +186,7 @@ check_symbol_versions() {
   echo "OK: $f ${kind} <= ${major}.${max_minor}"
 }
 
-for f in debug/build/bin/taosd debug/build/bin/taos \
+for f in debug/build/bin/taosd debug/build/bin/taos debug/build/bin/taosadapter \
          debug/build/lib/libtaos.so debug/build/lib/libtaosnative.so \
          debug/build/lib/libtaosws.so; do
   [ -f "$f" ] || continue
@@ -141,8 +195,7 @@ for f in debug/build/bin/taosd debug/build/bin/taos \
   check_symbol_versions "$f" CXXABI  1 7
 done
 
-echo ">>> Pack tar.gz installers"
-./packaging/pack_community_tar.sh -c debug -n "${TD_VERSION}" -V "${VER_TYPE}"
-
-echo ">>> Done:"
-ls -lh release/*.tar.xz
+echo ">>> Done (core + taosAdapter):"
+ls -lh debug/build/bin/taosd debug/build/bin/taos debug/build/bin/taosmqtt debug/build/bin/taosadapter
+ls -lh debug/build/lib/libtaos.so debug/build/lib/libtaosnative.so
+if [ -f debug/build/lib/libtaosws.so ]; then ls -lh debug/build/lib/libtaosws.so; fi

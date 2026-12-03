@@ -1,0 +1,20 @@
+# taosAdapter configuration - REST/WebSocket gateway for TDengine (default 6041).
+#
+# install.sh rewrites taosConfigDir and [log] path to the actual install
+# locations, so keep those two keys present here.
+
+# Directory that holds taos.cfg; taosAdapter reads it to locate taosd.
+taosConfigDir = "/etc/taos"
+
+# REST/WebSocket listen port.
+port = 6041
+
+[log]
+# Log directory (rewritten by install.sh).
+path = "/var/log/taos"
+# trace, debug, info, warning, error
+level = "info"
+rotationCount = 3
+keepDays = 3
+rotationSize = "1GB"
+compress = false
